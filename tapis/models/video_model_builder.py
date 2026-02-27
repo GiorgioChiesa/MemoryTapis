@@ -922,13 +922,22 @@ class MViT(nn.Module):
                 if len(mem_list) > self.memory_bank_size:
                     mem_list.pop(0)
                 self.video_memory[name] = mem_list
+                # simple debug message to confirm usage
+                if self.training:
+                    print(f"[Memory] video={name} bank_len={len(mem_list)}")
 
         # compute per-frame features if requested
         frame_feats = None
         if self.cfg.TASKS.FRAME_BY_FRAME or self.memory_bank_size > 0:
             s = 1 if self.cls_embed_on and not self.multiple_cls_embeds else (len(self._frame_tasks) if self.cls_embed_on else 0)
             tokens = x[:, s:]
-            tokens = tokens.view(x.size(0), self.T, self.H, self.W, x.size(2))
+            # reshape using the final token spatial dimensions produced by the
+            # transformer blocks (thw may shrink due to pooling).
+            if thw is not None:
+                T_new, H_new, W_new = thw
+            else:
+                T_new, H_new, W_new = self.T, self.H, self.W
+            tokens = tokens.view(x.size(0), T_new, H_new, W_new, x.size(2))
             frame_feats = tokens.mean([2, 3])
 
         # TAPIS head classification

@@ -290,12 +290,6 @@ _C.MODEL.DROPOUT_RATE = 0.5
 # the original TAPIS behaviour is preserved.
 _C.MODEL.MEMORY_BANK_SIZE = 0
 
-# When True the frame classification heads will return predictions for every
-# frame in the input clip instead of a single clip-level vector. The loss
-# computation and dataset also adapt accordingly. Normally this is enabled
-# automatically when a memory bank is used, but the flag can be overridden.
-_C.TASKS.FRAME_BY_FRAME = False
-
 # Randomly drop rate for Res-blocks, linearly increase from res2 to res5
 _C.MODEL.DROPCONNECT_RATE = 0.0
 
@@ -927,6 +921,12 @@ _C.TASKS.MULTIPLE_CLS = False
 
 # Use videofeature extractor or not
 _C.TASKS.USE_VIDEO = True
+
+# When True the frame classification heads will return predictions for every
+# frame in the input clip instead of a single clip-level vector. The loss
+# computation and dataset also adapt accordingly. Normally this is enabled
+# automatically when a memory bank is used, but the flag can be overridden.
+_C.TASKS.FRAME_BY_FRAME = False
 
 # ---------------------------------------------------------------------------- #
 # FEATURES
