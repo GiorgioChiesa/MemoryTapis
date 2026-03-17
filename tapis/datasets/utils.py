@@ -66,6 +66,7 @@ def get_sequence(center_idx, half_len, sample_rate, num_frames):
         half_len (int): half of the clip length
         sample_rate (int): sampling rate for sampling frames inside of the clip
         num_frames (int): number of expected sampled frames
+        different_frames (bool): if True, return different frames for each clip
 
     Returns:
         seq (list): list of indexes of sampled frames in this clip.

@@ -100,7 +100,11 @@ class Grasp(SurgicalDataset):
             try:
                 sec_num = int(fname.split('frame')[1].split('.')[0])
             except Exception:
-                sec_num = sec
+                try:
+                    sec_num = int(fname.split('.')[0])
+                except Exception:
+                    sec_num = sec
+                    print(f'Cannot parse sec num from filename {fname}, use sec {sec} as fallback')
             annots = self._frame_label_map.get(video_idx, {}).get(sec_num, clip_label_list)
             for task in self._frame_tasks:
                 frame_label_seq[task].append(annots[0][task])
@@ -165,9 +169,9 @@ class Grasp(SurgicalDataset):
                 binary_task_label[label_list] = 1
                 all_labels[task] = binary_task_label[1:]
 
-        for task in self._frame_tasks:
-            assert all(label[task]==clip_label_list[0][task] for label in clip_label_list), f'Inconsistent {task} labels for frame {complete_name}: {[label[task] for label in clip_label_list]}'
-            all_labels[task] = clip_label_list[0][task]
+        # for task in self._frame_tasks:
+        #     assert all(label[task]==clip_label_list[0][task] for label in clip_label_list), f'Inconsistent {task} labels for frame {complete_name}: {[label[task] for label in clip_label_list]}'
+        #     all_labels[task] = clip_label_list[0][task]
 
         extra_data = {}
         if self.cfg.REGIONS.ENABLE:

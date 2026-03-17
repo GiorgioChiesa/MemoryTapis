@@ -825,13 +825,7 @@ class MViT(nn.Module):
 
         return pos_embed
 
-    def forward(self, x, features=None, boxes_mask=False, images=None, bboxes=None, image_names=None):
-        """Forward pass for MViT/TAPIS.
-
-        Additional keyword `image_names` is used when a memory bank is active.
-        It should provide a list of identifiers (usually file paths) that allow
-        the model to keep a separate FIFO queue per video.
-        """
+    def forward(self, x, features=None, boxes_mask=False, images=None, bboxes=None,):
         out = {}
 
         if (features is None or self.training or not self.precalc_test) \
@@ -899,69 +893,101 @@ class MViT(nn.Module):
         
         x = self.norm(x)
 
-        # optionally use memory bank per video
-        if self.memory_bank_size > 0 and image_names is not None:
-            # global clip representation [B, C]
-            clip_repr = x.mean(1)
-            B, C = clip_repr.shape
-            for i, name in enumerate(image_names):
-                if isinstance(name, torch.Tensor):
-                    try:
-                        name = name.item()
-                    except Exception:
-                        name = str(name)
-                mem_list = self.video_memory.get(name, [])
-                if len(mem_list) > 0:
-                    mem_stack = torch.stack(mem_list, dim=0)  # [M, C]
-                    q = clip_repr[i : i + 1]
-                    attn = torch.softmax(q @ mem_stack.t(), dim=-1)
-                    mem_context = attn @ mem_stack
-                    x[i] = x[i] + mem_context.unsqueeze(1)
-                new_feat = clip_repr[i].detach()
-                mem_list.append(new_feat)
-                if len(mem_list) > self.memory_bank_size:
-                    mem_list.pop(0)
-                self.video_memory[name] = mem_list
-                # simple debug message to confirm usage
-                if self.training:
-                    print(f"[Memory] video={name} bank_len={len(mem_list)}")
-
-        # compute per-frame features if requested
-        frame_feats = None
-        if self.cfg.TASKS.FRAME_BY_FRAME or self.memory_bank_size > 0:
-            s = 1 if self.cls_embed_on and not self.multiple_cls_embeds else (len(self._frame_tasks) if self.cls_embed_on else 0)
-            tokens = x[:, s:]
-            # reshape using the final token spatial dimensions produced by the
-            # transformer blocks (thw may shrink due to pooling).
-            if thw is not None:
-                T_new, H_new, W_new = thw
-            else:
-                T_new, H_new, W_new = self.T, self.H, self.W
-            tokens = tokens.view(x.size(0), T_new, H_new, W_new, x.size(2))
-            frame_feats = tokens.mean([2, 3])
+        out['features'] = x
+        out['thw'] = thw
+        out['bcthw'] = bcthw
+        out['patch_dims'] = self.patch_dims
+        out['cls_tokens'] = x[:, :s, :] if self.cls_embed_on else None
 
         # TAPIS head classification
         for task in self.tasks:
             extra_head = getattr(self, "extra_heads_{}".format(task))
-            if task in self._frame_tasks and frame_feats is not None:
-                out[task] = extra_head(
-                    inputs=frame_feats,
-                    cls_idx=0,
-                    features=features,
-                    boxes_mask=boxes_mask,
-                    per_frame=True,
-                )
+            if task in self._frame_tasks and self.multiple_cls_embeds:
+                cls_idx = list(self._frame_tasks).index(task)
             else:
-                if task in self._frame_tasks and self.multiple_cls_embeds:
-                    cls_idx = list(self._frame_tasks).index(task)
-                else:
-                    cls_idx = 0
-                out[task] = extra_head(
-                    inputs=x,
-                    cls_idx=cls_idx,
-                    features=features,
-                    boxes_mask=boxes_mask,
-                )
+                cls_idx = 0
+                
+            out[task] = extra_head(inputs=x, cls_idx=cls_idx, features=features, boxes_mask=boxes_mask)
+
             if self.recogn and task in self.recog_tasks:
                 out[f'{task}_presence'] = getattr(self, "extra_heads_{}_presence".format(task))(x=x, features=features, boxes_mask=boxes_mask)
+                
         return out
+    
+
+
+from .memory import MemoryTokenizer, LightweightMemoryEncoder, MemoryAugmentedClassifier, MemoryBank
+
+@MODEL_REGISTRY.register()
+class TAPISWithMemory(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        
+        # TAPIS backbone (MViT + eventuale segmentation head)
+        model_backbone = {"mvit": MViT,
+                          "slowfast": SlowFast,
+                          # "resnet": ResNetSlowFast,
+                          }
+        self.backbone = model_backbone[cfg.MODEL.ARCH](cfg)
+
+        self.num_classes = deepcopy(cfg.TASKS.NUM_CLASSES)
+        self.tasks = deepcopy(cfg.TASKS.TASKS)
+
+        dim_classification = sum(self.num_classes)
+        
+        # Memory components (tutti allenabili)
+        self.memory_tokenizer = MemoryTokenizer(cfg.MVIT.D_MODEL, cfg.MODEL.MEMORY_BANK_SIZE, dim_classification)
+        self.memory_encoder = LightweightMemoryEncoder(cfg.MVIT.D_MODEL, nhead=8, num_layers=2)
+        self.memory_classifier = MemoryAugmentedClassifier(cfg.MVIT.D_MODEL, nhead=8, tasks=self.tasks,
+                                                            num_classes=self.num_classes)
+        
+        # Memory Bank (stato, non parametri)
+        self.memory_bank = MemoryBank(max_len=cfg.MODEL.MEMORY_BANK_SIZE, saving_rate=cfg.MODEL.MEMORY_SAVING_RATE,
+                                       d_model=cfg.MVIT.D_MODEL, num_classes=dim_classification)
+    
+    def forward(self, batch_frames, **kwargs):
+        """
+        batch_frames: [B, C, T, H, W] - batch di frame dal DataLoader
+        """
+        # if isinstance(batch_frames, list):
+        #     batch_frames = batch_frames[0]  # Prendi il primo elemento se è una lista (caso SlowFast)
+        
+        # 1. Estrai feature con MViT
+        # In TAPIS il backbone ritorna features a diverse scale; 
+        # qui prendiamo il CLS token dell'ultimo layer
+        backbone_out = self.backbone(batch_frames)
+        current_embedding = backbone_out['cls_tokens']  # [B, d_model]
+        
+        # 2. Predizione baseline (senza memoria) per popolare la bank
+        # Questa si fa con la testa di classificazione originale di TAPIS
+        baseline_logits = {task: backbone_out[task] for task in self.tasks}  # {task: [B, num_classes]}
+        
+        # 3. Leggi dalla Memory Bank e costruisci i token
+        mem_tokens_raw = self.memory_bank.get_list()
+        # mem_tokens_raw: [L, d_model + num_classes]
+        
+        # 4. Proietta e aggiungi positional encoding
+        memory_tokens = self.memory_tokenizer(
+            mem_tokens_raw,  # [L, d_model + num_classes]
+            current_step=self.memory_bank._step_counter,
+            device=batch_frames[0].device
+        )  # [1, L+1, d_model]  (con MEM_CLS preposto)
+        
+        # 5. Memory Encoder: comprime la sequenza di memoria
+        # Passa la sequenza completa per la cross-attention nel decoder
+        memory_context = self.memory_encoder(
+            memory_tokens.expand(batch_frames[0].size(0), -1, -1)
+        )  # [B, L+1, d_model]  — tutti i token, non solo il CLS
+        
+        # 6. Memory-Augmented Classification
+        logit_tasks = self.memory_classifier(
+            current_embedding,  # [B, d_model]
+            memory_context      # [B, L+1, d_model]
+        )
+
+        # 7. Aggiorna la Memory Bank con embedding e predizioni correnti
+        for b in range(current_embedding.size(0)):
+            combined_logit = torch.cat([logit_tasks[task][b] for task in self.tasks], dim=-1)
+            self.memory_bank.update(current_embedding[b], combined_logit)
+        
+        return logit_tasks, baseline_logits

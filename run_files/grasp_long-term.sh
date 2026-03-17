@@ -1,10 +1,10 @@
-# sh install.sh
-# export $(grep -v '^#' .secret/.export_vars.txt | xargs)
+sh install.sh
+export $(grep -v '^#' .secret/.export_vars.txt | xargs)
 
 # Experiment setup
 TRAIN_FOLD="train" # or fold1, fold2
 TEST_FOLD="test" # or fold1, fold2
-EXP_PREFIX="test_run" # costumize
+EXP_PREFIX="Long_memory" # costumize
 TASK="LONG"
 ARCH="TAPIS"
 NAME="Phases_steps"
@@ -36,8 +36,10 @@ TRAIN.CHECKPOINT_FILE_PATH $CHECKPOINT \
 TRAIN.CHECKPOINT_EPOCH_RESET True \
 TEST.ENABLE True \
 TRAIN.ENABLE True \
-WANDB_ENABLE False \
-NAME $NAME \
+WANDB_ENABLE True \
+MODEL.MEMORY_BANK_SIZE 500 \
+TASKS.FRAME_BY_FRAME True \
+NAME $EXPERIMENT_NAME \
 ENDOVIS_DATASET.FRAME_DIR $FRAME_DIR \
 ENDOVIS_DATASET.FRAME_LIST_DIR $FRAME_LIST \
 ENDOVIS_DATASET.TRAIN_LISTS $TRAIN_FOLD".csv" \

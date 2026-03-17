@@ -26,6 +26,7 @@ import tapis.utils.misc as misc
 
 from tapis.datasets import loader
 from tapis.models import build_model
+from tapis.models.video_model_builder import TAPISWithMemory
 from tapis.utils.meters import EpochTimer, SurgeryMeter
 import torch.backends.cudnn as cudnn
 import torch.backends.cudnn
@@ -307,7 +308,7 @@ def eval_epoch(val_loader, model, val_meter, cur_epoch, cfg):
 
             assert (not (cfg.REGIONS.ENABLE and cfg.FEATURES.ENABLE)) or len(rpn_ftrs)==len(image_names)==len(boxes), f'Inconsistent lenghts {len(rpn_ftrs)} & {len(image_names)} & {len(boxes)}'
 
-            preds = model(
+            preds,_ = model(
                 inputs,
                 bboxes=boxes,
                 features=rpn_ftrs,
@@ -419,6 +420,7 @@ def train(cfg):
 
     # Build the video model and print model statistics.
     model = build_model(cfg)
+
     if cfg.MODEL.PRECISION == 64:
         model = model.double()
 

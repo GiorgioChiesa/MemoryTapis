@@ -84,6 +84,10 @@ _C.TRAIN.EVAL_TRAIN = False
 # Evaluate training performance
 _C.TRAIN.FILTER_EMPTY = True
 
+# Shuffle the data or not during training.
+# Set False to analize the video in sequence
+_C.TRAIN.SHUFFLE = True
+
 # ---------------------------------------------------------------------------- #
 # Augmentation options.
 # ---------------------------------------------------------------------------- #
@@ -284,11 +288,6 @@ _C.MODEL.MULTI_PATHWAY_ARCH = ["slowfast"]
 # Dropout rate before final projection in the backbone.
 _C.MODEL.DROPOUT_RATE = 0.5
 
-# Memory bank size for temporal streaming. If >0 the model will keep a FIFO
-# queue of previous clip features per video and perform a simple cross-attention
-# at the end of the transformer. Setting this to 0 disables the mechanism and
-# the original TAPIS behaviour is preserved.
-_C.MODEL.MEMORY_BANK_SIZE = 0
 
 # Randomly drop rate for Res-blocks, linearly increase from res2 to res5
 _C.MODEL.DROPCONNECT_RATE = 0.0
@@ -352,6 +351,18 @@ _C.MODEL.DECODER_NUM_LAYERS = 1
 
 # Model float precision
 _C.MODEL.PRECISION = 32
+
+#--------------------------------------------------------------------------------
+# Memory options
+#--------------------------------------------------------------------------------
+_C.MODEL.MEMORY_SAVING_RATE = 5
+
+# Memory bank size for temporal streaming. If >0 the model will keep a FIFO
+# queue of previous clip features per video and perform a simple cross-attention
+# at the end of the transformer. Setting this to 0 disables the mechanism and
+# the original TAPIS behaviour is preserved.
+_C.MODEL.MEMORY_BANK_SIZE = 0
+
 
 
 # -----------------------------------------------------------------------------
@@ -463,6 +474,9 @@ _C.MVIT.RESIDUAL_POOLING = False
 
 # If True, using separate linear layers for Q, K, V in attention blocks.
 _C.MVIT.SEPARATE_QKV = False
+
+# Hidden dimension of the MViT backbone. This is used to control the size of the memory tokens in TAPIS.
+_C.MVIT.D_MODEL = 768 # Not modify with dimension 224
 
 
 # -----------------------------------------------------------------------------
